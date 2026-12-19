@@ -21,8 +21,13 @@ from PIL import Image
 
 
 def parse_size(text):
-    width, height = text.lower().split("x")
-    return int(width), int(height)
+    """`WxH` or the GUI size's JSON array form `[W,H]` (floats allowed)."""
+    cleaned = text.strip().strip("[]")
+    for separator in ("x", ","):
+        if separator in cleaned:
+            width, height = cleaned.split(separator)[:2]
+            return int(float(width)), int(float(height))
+    raise argparse.ArgumentTypeError(f"size is WxH or [W,H]: {text!r}")
 
 
 def parse_rect(text):
@@ -54,6 +59,9 @@ def region(frame, gui, panel, rect):
 
 
 def selftest():
+    assert parse_size("176x166") == (176, 166)
+    assert parse_size("[427.0,240.0]") == (427, 240)
+    assert parse_size("[ 640.0 , 360.0 ]") == (640, 360)
     cases = [
         # 1280x720 at scale 3: GUI 427x240 (ceil), panel origin (125, 37).
         ((1280, 720), (427, 240), (176, 166), (59, 46, 12, 52), (552, 249, 36, 156)),
