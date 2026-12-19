@@ -1,4 +1,5 @@
-# Sushi Go Crafting for Horizon — the cutting board and the fermentation barrel, one flat SDK package.
+# Sushi Go Crafting for Horizon — the machines, the foods, the effects, the crops and the
+# avocado tree, one flat SDK package.
 #
 # Migrated 2026-11-18 from the retired `.hnmod` container (Horizon's mod-API merge
 # #16941, launcher >= 0.2.70; the registry closed submission #818 with the format
@@ -13,15 +14,28 @@
 # Local-only until the maintainer approves publishing (ARCHITECTURE.md §8).
 id = "sushigocrafting"
 name = "Sushi Go Crafting"
-version = "0.2.2"
-description = """A port of Sushi Go Crafting for Horizon: the cutting board and the fermentation barrel.
+version = "0.2.16"
+description = """A port of Sushi Go Crafting for Horizon: the cutting board, the fermentation barrel,
+the rice cooker, the cooler box and the roller.
 The board is one item slot that takes only a cutting-board ingredient, a knife that strokes it, six
 strokes per cut, and the jar's six recipes giving their AmountItem with the jar's own amount range
 as the sushigocrafting:amount component; it turns toward its placer (subfacing). The barrel has an
 input and an output slot, a 2,000 mB tank, a 100-tick bar and a menu, and the jar's two recipes:
-milk to cheese and soy beans in water to soy sauce. The rice cooker, the roller, the cooler box,
-every crop and the avocado tree, the two fish, the sushi foods, the three mob effects, worldgen and
-the client halves are not ported yet."""
+milk to cheese and soy beans in water to soy sauce. The rice cooker has four rice slots, a fuel
+slot, one output, an 8,000 mB water tank, a 100-tick bar and a menu: it burns fuel and cooks the
+filled rice slots into cooked rice (50 per slot). The cooler box has twenty slots and merges two
+matching AmountItem stacks into one, capped by their maxCombineAmount, on the level's 10-tick
+clock, keeping its contents on the dropped item. The roller is the weighing/crafting machine: six
+ingredient slots and two spice slots, a type selector, per-slot weights and a craft button on its
+screen; four presses of the craft button turn the weighed ingredients into one of the jar's
+generated sushi foods carrying its weights and spices as components; the foods eat with the jar's
+dynamic hunger, saturation and effects computed from those weights and spices, and the jar's three
+mob effects are declared: Acquired Taste adds an eaten food's nutrition again, Small Bites may hand
+it back, and Steady Hands raises a cutting board cut's amount.
+The avocado tree is ported: its sapling grows the jar's avocado tree (avocado logs and
+avocado leaves) and a ripe leaf is harvested by hand into an avocado.
+The barrel's and the rice cooker's screens draw their tank gauges and progress arrows.
+The two fish, worldgen and the remaining client halves are not ported yet."""
 authors = ["Buuz135", "AdLf0208"]
 # The content API: exact and checked. This package ships carried content beside its
 # code, so the capability is a real claim; it is also the one value the manifest
@@ -34,5 +48,5 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
+horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

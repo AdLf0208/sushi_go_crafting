@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:oak_sapling",
+  "item": true,
+  "properties": {
+    "random_ticks": true
+  }
+}

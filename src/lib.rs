@@ -30,14 +30,27 @@
 //! | `perform_command` (8) | [`Hooks::run_mod_command`], on typed arguments |
 //! | the `content_root` injection (AE2 pattern) | gone: one flat `.hmod` carries `assets/` and `data/` itself |
 
+pub mod avocado;
 pub mod barrel;
 pub mod board;
+pub mod combine;
+pub mod cooler;
+pub mod food;
+pub mod rice_cooker;
+pub mod roller;
 pub mod runtime;
 
 use mod_api::{
     self, ComponentTypesEvent, Flow, Hooks, RegisterCommandsEvent, Registrar, RegistrationContext,
     RunModCommandEvent, ServerHost,
 };
+
+/// The registered component type of a finished food's per-slot weights
+/// (`SushiDataComponent.FOOD_WEIGHTS`: a list of ints).
+pub(crate) const FOOD_WEIGHTS: &str = "sushigocrafting:food_weights";
+/// The registered component type of a finished food's spices
+/// (`SushiDataComponent.FOOD_SPICES`: a compound of the consumed spice names).
+pub(crate) const FOOD_SPICES: &str = "sushigocrafting:food_spices";
 
 /// The mod has no per-session state: a board's whole state is its block entity's slot and
 /// saved stroke count, and the recipe table is a constant.
@@ -54,8 +67,12 @@ impl Hooks for Mod {
         registrar.block_container(&block, board::container());
         // A refusal is the game's to report at load: without the type the board keeps no
         // storage, and the click and the readout then find nothing.
-        let _ = board::declare(registrar);
-        registrar.block_part(block, board::BoardPart);
+        let kind = board::declare(registrar);
+        // `block_entity_part` also puts the block half on the block: the click, the
+        // placement state and the renderer are one Part.
+        if let Err(error) = registrar.block_entity_part(&kind, board::BoardPart) {
+            _cx.refuse(&error.to_string());
+        }
 
         let barrel = registrar.block_key(barrel::BARREL);
         registrar.block_container(&barrel, barrel::container());
@@ -68,6 +85,46 @@ impl Hooks for Mod {
         if let Err(error) = registrar.block_entity_part(&kind, barrel::BarrelPart) {
             _cx.refuse(&error.to_string());
         }
+
+        let cooker = registrar.block_key(rice_cooker::COOKER);
+        registrar.block_container(&cooker, rice_cooker::container());
+        registrar.block_fluids(&cooker, rice_cooker::tanks());
+        let kind = rice_cooker::declare(registrar);
+        if let Err(error) = registrar.block_entity_part(&kind, rice_cooker::CookerPart) {
+            _cx.refuse(&error.to_string());
+        }
+
+        let cooler = registrar.block_key(cooler::COOLER);
+        registrar.block_container(&cooler, cooler::container());
+        let kind = cooler::declare(registrar);
+        if let Err(error) = registrar.block_entity_part(&kind, cooler::CoolerPart) {
+            _cx.refuse(&error.to_string());
+        }
+
+        let roller = registrar.block_key(roller::ROLLER);
+        registrar.block_container(&roller, roller::container());
+        let kind = roller::declare(registrar);
+        if let Err(error) = registrar.block_entity_part(&kind, roller::RollerPart) {
+            _cx.refuse(&error.to_string());
+        }
+
+        // The jar's code-defined `combine_amount` crafting recipe: the cap
+        // table is resolved here because the recipe callbacks are pure and
+        // have no host to look an item id up with.
+        let caps = runtime::MAX_COMBINE
+            .iter()
+            .map(|(id, max)| (registrar.item_key(id), *id, *max))
+            .collect();
+        registrar.register_crafting_recipe_serializer(
+            combine::SERIALIZER,
+            combine::CombineAmount::new(caps),
+        );
+
+        // The avocado tree's leaves: the stage-2 harvest and the stage-1
+        // ripening. The sapling's growth is the `block_grow_feature` hook below,
+        // which needs no Part.
+        let leaves = registrar.block_key(avocado::LEAVES);
+        registrar.block_part(leaves, avocado::LeavesPart);
     }
 
     /// Before content loads: register `sushigocrafting:amount`, the `AmountItem`
@@ -76,6 +133,8 @@ impl Hooks for Mod {
     /// survive to the client — measured in game, `notes.md` deviation 3).
     fn component_types(&self, _cx: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
         event.types.push(board::AMOUNT.to_owned());
+        event.types.push(FOOD_WEIGHTS.to_owned());
+        event.types.push(FOOD_SPICES.to_owned());
     }
 
     /// `/sushigocrafting board|clicks <x> <y> <z>`: the readout and the harness's stroke
@@ -95,9 +154,39 @@ impl Hooks for Mod {
         if event.command.literals.first().map(String::as_str) != Some(board::COMMAND) {
             return Flow::Continue;
         }
-        let line = board::run_command(host, event.command);
+        let line = board::run_command(host, event.source, event.command);
         board::feedback(host, &line);
         Flow::Cancel
+    }
+
+    /// A use of an item ran its time: a finished sushi food feeds the player
+    /// the jar's dynamic hunger and saturation and applies its effects.
+    fn living_entity_use_item_finish(
+        &self,
+        side: mod_api::HostSide,
+        event: &mut mod_api::LivingEntityUseItemFinishEvent<'_>,
+    ) {
+        food::finish(side, event);
+    }
+
+    /// A block broke: the cooler box's contents ride its dropped item as vanilla's
+    /// `minecraft:block_entity_data` (upstream saves its custom tile component).
+    fn block_drops(
+        &self,
+        level: &dyn mod_api::LevelHost,
+        event: &mut mod_api::BlockDropsEvent<'_>,
+    ) -> Flow {
+        cooler::block_drops(level, event)
+    }
+
+    /// A sapling is about to grow: this package's avocado sapling grows the
+    /// jar's `sushigocrafting:avocado_tree` instead of its oak template's tree.
+    fn block_grow_feature(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::BlockGrowFeatureEvent<'_>,
+    ) -> Flow {
+        avocado::grow_feature(level, event)
     }
 }
 

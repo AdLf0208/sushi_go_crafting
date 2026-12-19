@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:beetroots",
+  "properties": {
+    "hardness": 0.0,
+    "random_ticks": true
+  },
+  "item": false,
+  "block_item": "sushigocrafting:sesame_seeds"
+}

@@ -1,6 +1,9 @@
 {
   "values": [
     "sushigocrafting:cutting_board",
-    "sushigocrafting:fermentation_barrel"
+    "sushigocrafting:fermentation_barrel",
+    "sushigocrafting:roller",
+    "sushigocrafting:avocado_log",
+    "sushigocrafting:avocado_leaves_logged"
   ]
 }

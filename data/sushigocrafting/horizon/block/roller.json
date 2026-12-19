@@ -1,0 +1,115 @@
+{
+  "template": "minecraft:barrel",
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 3.0,
+    "requires_tool": false,
+    "sounds": "minecraft:oak_planks",
+    "occludes": false
+  },
+  "item": true,
+  "state_properties": {
+    "subfacing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ]
+    }
+  },
+  "default_state": {
+    "subfacing": "north"
+  },
+  "shapes": {
+    "property": "subfacing",
+    "values": {
+      "north": [
+        [
+          0.125,
+          0.0,
+          0.0625,
+          0.875,
+          0.03125,
+          0.9375
+        ]
+      ],
+      "south": [
+        [
+          0.125,
+          0.0,
+          0.0625,
+          0.875,
+          0.03125,
+          0.9375
+        ]
+      ],
+      "east": [
+        [
+          0.0625,
+          0.0,
+          0.125,
+          0.9375,
+          0.03125,
+          0.875
+        ]
+      ],
+      "west": [
+        [
+          0.0625,
+          0.0,
+          0.125,
+          0.9375,
+          0.03125,
+          0.875
+        ]
+      ]
+    }
+  },
+  "collision_shapes": {
+    "property": "subfacing",
+    "values": {
+      "north": [
+        [
+          0.125,
+          0.0,
+          0.0625,
+          0.875,
+          0.03125,
+          0.9375
+        ]
+      ],
+      "south": [
+        [
+          0.125,
+          0.0,
+          0.0625,
+          0.875,
+          0.03125,
+          0.9375
+        ]
+      ],
+      "east": [
+        [
+          0.0625,
+          0.0,
+          0.125,
+          0.9375,
+          0.03125,
+          0.875
+        ]
+      ],
+      "west": [
+        [
+          0.0625,
+          0.0,
+          0.125,
+          0.9375,
+          0.03125,
+          0.875
+        ]
+      ]
+    }
+  }
+}

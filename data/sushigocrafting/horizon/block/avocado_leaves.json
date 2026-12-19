@@ -1,0 +1,20 @@
+{
+  "template": "minecraft:oak_leaves",
+  "item": true,
+  "properties": {
+    "random_ticks": true
+  },
+  "state_properties": {
+    "stage": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2"
+      ]
+    }
+  },
+  "default_state": {
+    "stage": "0"
+  }
+}

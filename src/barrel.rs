@@ -11,9 +11,9 @@ use std::array;
 
 use mod_api::{
     self, BlockClick, BlockEntityPart, BlockEntityTickEvent, BlockEntityTicksEvent, BlockPart,
-    CommandInvocation, Compound, GameMode, Host, HostTransaction, InteractionResult, ItemPlace,
-    ItemResource, ItemStack, LevelRef, ModContainer, ModFluidTanks, RandomSource, Screen,
-    ScreenEvent, ServerHost, Tag, UseItemOnEvent,
+    ClientHost, CommandInvocation, Compound, GameMode, Host, HostTransaction, InteractionResult,
+    ItemPlace, ItemResource, ItemStack, LevelRef, ModContainer, ModFluidTanks, RandomSource,
+    Screen, ScreenDrawEvent, ScreenEvent, ServerHost, Tag, UseItemOnEvent,
 };
 
 use crate::board::{amount_stack, in_tag};
@@ -39,6 +39,14 @@ const SLOTS: usize = 2;
 const KEY_PROGRESS: &str = "progress";
 /// The empty bucket a filled one becomes (`BucketItem`'s craft remainder).
 const BUCKET: &str = "minecraft:bucket";
+/// The menu's data slots: the bar, its total, the tank and its fluid ordinal.
+const DATA_SLOTS: usize = 4;
+/// The gauge's and arrow's frame and inner colours (Titanium's panel is not
+/// carried, so the port draws its own inset).
+const FRAME: u32 = 0xFF37_3737;
+const GAUGE_INNER: u32 = 0xFF10_1010;
+const ARROW_INNER: u32 = 0xFF10_1010;
+const ARROW_FILL: u32 = 0xFFE8_E8E8;
 
 // ---------------------------------------------------------------------------
 // Declarations
@@ -133,6 +141,11 @@ impl BlockEntityPart for BarrelPart {
     fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
         Some(screen())
     }
+
+    /// Draw the tank gauge and the progress arrow over the engine's panel.
+    fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        draw_screen(event);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -145,8 +158,8 @@ fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
     if event.entity.items.len() < SLOTS {
         event.entity.items.resize(SLOTS, None);
     }
-    if event.entity.data.len() < 2 {
-        event.entity.data.resize(2, 0);
+    if event.entity.data.len() < DATA_SLOTS {
+        event.entity.data.resize(DATA_SLOTS, 0);
     }
     let input = item_of(host, &event.entity.items, INPUT);
     let output = item_of(host, &event.entity.items, OUTPUT);
@@ -177,8 +190,13 @@ fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
             0
         }
     };
-    event.entity.data[0] = i32::try_from(next).unwrap_or(i32::MAX);
-    event.entity.data[1] = i32::try_from(BARREL_TICKS).unwrap_or(i32::MAX);
+    let tank = read_tank(&event.entity.nbt);
+    let data = crate::runtime::gauge_data(
+        next,
+        BARREL_TICKS,
+        tank.as_ref().map(|(fluid, mb)| (fluid.as_str(), *mb)),
+    );
+    event.entity.data[..DATA_SLOTS].copy_from_slice(&data);
 }
 
 /// The hundredth tick: drain a batch, shrink the input, and put the rolled output in the
@@ -313,6 +331,49 @@ fn write_tank_into(
 }
 
 // ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+
+/// Draw the tank gauge and the progress arrow over the engine's panel, from
+/// the menu's data slots: `[progress, ticks, tank mB, fluid ordinal]`.
+fn draw_screen(event: &mut ScreenDrawEvent<'_>) {
+    let origin = event.origin;
+    let data = event.data;
+    let progress = slot_value(data, 0);
+    let ticks = slot_value(data, 1);
+    let tank = slot_value(data, 2);
+    let fluid = data.get(3).copied().unwrap_or(0);
+    let draw = &mut *event.draw;
+
+    let gauge = at(origin, crate::runtime::BARREL_GAUGE);
+    draw.fill(gauge, FRAME);
+    draw.fill(crate::runtime::gauge_inner(gauge), GAUGE_INNER);
+    let filled = crate::runtime::gauge_rect(gauge, tank, BARREL_TANK_MB);
+    if filled[3] > 0.0 {
+        draw.fill(filled, crate::runtime::fluid_tint(fluid));
+    }
+
+    let arrow = at(origin, crate::runtime::BARREL_ARROW);
+    draw.fill(arrow, FRAME);
+    draw.fill(crate::runtime::gauge_inner(arrow), ARROW_INNER);
+    let bar = crate::runtime::arrow_rect(arrow, progress, ticks.max(1));
+    if bar[2] > 0.0 {
+        draw.fill(bar, ARROW_FILL);
+    }
+}
+
+/// A panel-relative box moved to the screen's top-left.
+fn at(origin: [f32; 2], rect: [f32; 4]) -> [f32; 4] {
+    [origin[0] + rect[0], origin[1] + rect[1], rect[2], rect[3]]
+}
+
+/// A menu data slot as the gauge maths takes it: a data slot is 16-bit on the
+/// wire, so a negative read is a wrapped value and is clamped to zero.
+fn slot_value(data: &[i32], index: usize) -> u32 {
+    u32::try_from(data.get(index).copied().unwrap_or(0).max(0)).unwrap_or(0)
+}
+
+// ---------------------------------------------------------------------------
 // Saved state
 // ---------------------------------------------------------------------------
 
@@ -354,8 +415,14 @@ pub(crate) fn read_tank(nbt: &Compound) -> Option<(String, u32)> {
 
 /// Write the tank back in the same shape, clamped to the declaration's capacity.
 pub(crate) fn write_tank(nbt: &mut Compound, tank: Option<(String, u32)>) {
+    write_tank_capped(nbt, BARREL_TANK_MB, tank);
+}
+
+/// Write one tank entry under `fluids`, clamped to `capacity`: the shape the fluid
+/// declaration reads, shared by every machine of this mod that has a tank.
+pub(crate) fn write_tank_capped(nbt: &mut Compound, capacity: u32, tank: Option<(String, u32)>) {
     let (fluid, amount) = match tank {
-        Some((fluid, mb)) => (fluid, mb.min(BARREL_TANK_MB)),
+        Some((fluid, mb)) => (fluid, mb.min(capacity)),
         None => ("minecraft:empty".to_owned(), 0),
     };
     let mut entry = Compound::new();

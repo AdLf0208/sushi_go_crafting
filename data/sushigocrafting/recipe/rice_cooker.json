@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "F": "minecraft:furnace",
+    "G": "minecraft:light_weighted_pressure_plate",
+    "I": "#c:ingots/iron",
+    "R": "minecraft:redstone"
+  },
+  "pattern": [
+    "IGI",
+    "IFI",
+    "IRI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "sushigocrafting:rice_cooker"
+  }
+}

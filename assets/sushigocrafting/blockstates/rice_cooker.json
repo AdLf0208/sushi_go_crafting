@@ -1,0 +1,124 @@
+{
+  "variants": {
+    "facing=north,open=false,subfacing=north": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 180
+    },
+    "facing=north,open=false,subfacing=east": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 270
+    },
+    "facing=north,open=false,subfacing=south": {
+      "model": "sushigocrafting:block/rice_cooker"
+    },
+    "facing=north,open=false,subfacing=west": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 90
+    },
+    "facing=north,open=true,subfacing=north": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 180
+    },
+    "facing=north,open=true,subfacing=east": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 270
+    },
+    "facing=north,open=true,subfacing=south": {
+      "model": "sushigocrafting:block/rice_cooker"
+    },
+    "facing=north,open=true,subfacing=west": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 90
+    },
+    "facing=east,open=false,subfacing=north": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 180
+    },
+    "facing=east,open=false,subfacing=east": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 270
+    },
+    "facing=east,open=false,subfacing=south": {
+      "model": "sushigocrafting:block/rice_cooker"
+    },
+    "facing=east,open=false,subfacing=west": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 90
+    },
+    "facing=east,open=true,subfacing=north": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 180
+    },
+    "facing=east,open=true,subfacing=east": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 270
+    },
+    "facing=east,open=true,subfacing=south": {
+      "model": "sushigocrafting:block/rice_cooker"
+    },
+    "facing=east,open=true,subfacing=west": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 90
+    },
+    "facing=south,open=false,subfacing=north": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 180
+    },
+    "facing=south,open=false,subfacing=east": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 270
+    },
+    "facing=south,open=false,subfacing=south": {
+      "model": "sushigocrafting:block/rice_cooker"
+    },
+    "facing=south,open=false,subfacing=west": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 90
+    },
+    "facing=south,open=true,subfacing=north": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 180
+    },
+    "facing=south,open=true,subfacing=east": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 270
+    },
+    "facing=south,open=true,subfacing=south": {
+      "model": "sushigocrafting:block/rice_cooker"
+    },
+    "facing=south,open=true,subfacing=west": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 90
+    },
+    "facing=west,open=false,subfacing=north": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 180
+    },
+    "facing=west,open=false,subfacing=east": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 270
+    },
+    "facing=west,open=false,subfacing=south": {
+      "model": "sushigocrafting:block/rice_cooker"
+    },
+    "facing=west,open=false,subfacing=west": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 90
+    },
+    "facing=west,open=true,subfacing=north": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 180
+    },
+    "facing=west,open=true,subfacing=east": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 270
+    },
+    "facing=west,open=true,subfacing=south": {
+      "model": "sushigocrafting:block/rice_cooker"
+    },
+    "facing=west,open=true,subfacing=west": {
+      "model": "sushigocrafting:block/rice_cooker",
+      "y": 90
+    }
+  }
+}
