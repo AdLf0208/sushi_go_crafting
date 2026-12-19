@@ -739,8 +739,10 @@ echo "== F2: the board draws the item it holds (block entity renderer) =="
 ctl command "execute in minecraft:the_end run tp @s $((BX - 2)).5 $BY 0.5" >/dev/null
 ctl wait 20 >/dev/null
 ctl look-at-block "$BX" "$BY" 0 west >/dev/null || fail "cannot aim at the board"
-# Let exposure and the chunk fade settle before the differential's first frame.
-ctl wait 40 >/dev/null
+# Let exposure and the chunk fade settle before the differential's first frame:
+# eye adaptation in the dim End ramps for seconds, and a frame taken mid-ramp
+# changes the whole region (measured: a ~35/255 step flooded run 50494728925).
+ctl wait 200 >/dev/null
 shot board-empty
 ctl wait 20 >/dev/null
 shot board-empty-again
@@ -765,8 +767,10 @@ if [ -n "$SHOT_DIR" ]; then
         WANT_CHANGED_MIN=0
         WANT_CHANGED_MAX=0
     fi
-    python3 "$PORT/tools/changed_pixels.py" "$SHOT_DIR/board-empty.png" "$SHOT_DIR/board-cucumber.png" \
-        --region 560,200,160,135 --threshold 30 --min-changed "$WANT_CHANGED_MIN" --max-changed "$WANT_CHANGED_MAX" \
+    # The nearest empty frame, at a threshold above the exposure ramp: the
+    # item's own contrast stays, the scene's slow brightening does not.
+    python3 "$PORT/tools/changed_pixels.py" "$SHOT_DIR/board-empty-again.png" "$SHOT_DIR/board-cucumber.png" \
+        --region 560,200,160,135 --threshold 45 --min-changed "$WANT_CHANGED_MIN" --max-changed "$WANT_CHANGED_MAX" \
         || fail "the board with a cucumber and the empty board rendered the same region"
 else
     echo "  (no SHOT_DIR: the screenshot differential was not run)"
