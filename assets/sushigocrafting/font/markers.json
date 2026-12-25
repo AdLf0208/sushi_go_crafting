@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "sushigocrafting:font/markers.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": [
+        "\u25be\u25b4\uff65"
+      ]
+    }
+  ]
+}

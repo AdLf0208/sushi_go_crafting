@@ -1,0 +1,67 @@
+{
+  "template": "minecraft:beetroots",
+  "properties": {
+    "hardness": 0.0,
+    "random_ticks": true
+  },
+  "shapes": {
+    "properties": [
+      "age"
+    ],
+    "values": {
+      "0": [
+        [
+          0,
+          0,
+          0,
+          1,
+          0.125,
+          1
+        ]
+      ],
+      "1": [
+        [
+          0,
+          0,
+          0,
+          1,
+          0.375,
+          1
+        ]
+      ],
+      "2": [
+        [
+          0,
+          0,
+          0,
+          1,
+          0.75,
+          1
+        ]
+      ],
+      "3": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1.0,
+          1
+        ]
+      ]
+    }
+  },
+  "collision_shapes": {
+    "properties": [
+      "age"
+    ],
+    "values": {
+      "0": [],
+      "1": [],
+      "2": [],
+      "3": []
+    }
+  },
+  "item": false,
+  "block_item": "sushigocrafting:sesame_seeds"
+}

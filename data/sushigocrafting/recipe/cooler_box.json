@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "F": "#c:chests",
+    "G": "minecraft:iron_trapdoor",
+    "I": "minecraft:snow_block"
+  },
+  "pattern": [
+    "IGI",
+    "IFI",
+    "III"
+  ],
+  "result": {
+    "count": 1,
+    "id": "sushigocrafting:cooler_box"
+  }
+}

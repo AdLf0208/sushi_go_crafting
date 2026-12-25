@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:oak_wood",
+  "item": true,
+  "properties": {
+    "occludes": false
+  }
+}

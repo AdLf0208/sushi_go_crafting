@@ -7,16 +7,18 @@
 //! saved stroke count reads back.
 
 use mod_api::{
-    self, BlockClick, BlockPart, BlockState, Command, CommandArgumentValue, CommandInvocation,
-    Compound, Hand, Host, HostTransaction, Identifier, InteractionResult, ItemKey, ItemPlace,
-    ItemResource, ItemStack, LevelHost, LevelRef, ModContainer, PlayerRef, RandomSource,
-    RegisterCommandsEvent, Registrar, ServerHost, StateForPlacementEvent, Tag, Text,
+    self, BlockClick, BlockEntityPart, BlockEntitySubmitEvent, BlockEntityTickEvent,
+    BlockEntityTickReply, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockPart, BlockState,
+    ClientHost, Command, CommandArgumentValue, CommandInvocation, CommandSource, Compound, Hand,
+    Host, HostBlockStates, HostTransaction, Identifier, InteractionResult, ItemDisplayContext,
+    ItemKey, ItemPlace, ItemResource, ItemStack, LevelHost, LevelRef, ModContainer, PlayerRef,
+    RandomSource, RegisterCommandsEvent, Registrar, ServerHost, StateForPlacementEvent, Tag, Text,
     UseItemOnEvent, UseWithoutItemEvent,
 };
 
 use crate::runtime::{
-    BoardRecipe, Stroke, accepts, cut_amount, facing_for_yaw, fits, is_knife, recipe_for, stroke,
-    summary,
+    BoardRecipe, Stroke, accepts, block_pos_as_long, board_tilt, cut_amount_with_extra,
+    facing_for_yaw, fits, is_knife, item_pose, recipe_for, stroke, summary,
 };
 
 /// The board (`BlockRegistry.CUTTING_BOARD`).
@@ -29,6 +31,9 @@ pub(crate) const BOARD_TYPE: &str = "cutting_board";
 const SUBFACING: &str = "subfacing";
 /// The board's saved stroke count (`CuttingBoardTile.click`, `@Save int click`).
 const KEY_CLICKS: &str = "clicks";
+/// The saved copy of the item the board draws. The client's block-entity copy
+/// has no item slots, so the renderer reads this compound instead.
+const KEY_DISPLAY: &str = "Display";
 /// The one container slot (`InventoryComponent("input", 0, 0, 1)`).
 const INPUT_SLOT: usize = 0;
 const SLOT_COUNT: usize = 1;
@@ -37,6 +42,9 @@ const SLOT_COUNT: usize = 1;
 const MAX_STACK: u32 = 64;
 /// The component an `AmountItem` carries (`SushiDataComponent.AMOUNT`).
 pub(crate) const AMOUNT: &str = "sushigocrafting:amount";
+/// The Steady Hands effect (`SushiContent.Effects.STEADY_HANDS`), declared by
+/// this package's content.
+pub(crate) const STEADY_HANDS: &str = "sushigocrafting:steady_hands";
 /// The mod command's root word.
 pub(crate) const COMMAND: &str = "sushigocrafting";
 
@@ -83,8 +91,11 @@ impl BlockPart for BoardPart {
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
-        let faced =
-            level.state_with_property(event.state, SUBFACING, facing_for_yaw(event.context.yaw))?;
+        let faced = level.state_with_property(
+            event.state,
+            SUBFACING,
+            facing_for_yaw(crate::placement_yaw(event.context)),
+        )?;
         Some(Some(faced))
     }
 
@@ -105,6 +116,75 @@ impl BlockPart for BoardPart {
         event: &mut UseWithoutItemEvent<'_>,
     ) -> Option<InteractionResult> {
         click(host, event.click, None)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for BoardPart {
+    /// The board has no upstream tick, but the display copy has to follow the
+    /// slot: a hopper or the container command writes the slot without a click.
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// Mirror slot 0 into the saved display copy. Only a change is written and
+    /// sent, so an idle board answers `Unchanged` and does not dirty its chunk.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let current = event
+            .entity
+            .items
+            .get(INPUT_SLOT)
+            .and_then(Option::as_ref)
+            .and_then(|stack| stack.to_nbt(&*host));
+        let Some(patch) = display_patch(&event.entity.nbt, current.as_ref()) else {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        };
+        for (key, value) in patch.clone() {
+            event.entity.nbt.insert(key, value);
+        }
+        event.entity.set_client_update_fields(patch);
+        host.block_entity_sync(event.pos);
+    }
+
+    /// What a client gets when the chunk is sent: the saved display copy, so a
+    /// board that already holds an item draws it on the first frame.
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        Some(event.entity.nbt.clone())
+    }
+
+    /// `CuttingBoardRenderer.submit`: the item in its slot under upstream's
+    /// exact transform, FIXED and half scale, tilted by its seed.
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        let Some(Tag::Compound(item)) = event.entity.nbt.get(&KEY_DISPLAY.into()) else {
+            return;
+        };
+        if item.is_empty() {
+            return;
+        }
+        let Some(stack) = ItemStack::from_nbt(host, item) else {
+            return;
+        };
+        let states = host.block_states();
+        let subfacing = event
+            .state
+            .property(&states, SUBFACING)
+            .ok()
+            .flatten()
+            .unwrap_or("north");
+        let clicks = saved_clicks(&event.entity.nbt);
+        let pose = item_pose(subfacing, board_tilt(clicks, event.pos));
+        let draw = &mut *event.draw;
+        draw.push();
+        draw.translate(pose.at);
+        draw.rotate_about([0.0, 1.0, 0.0], pose.yaw, [0.0, 0.0, 0.0]);
+        draw.rotate_about([1.0, 0.0, 0.0], pose.pitch, [0.0, 0.0, 0.0]);
+        draw.scale([pose.scale; 3]);
+        let _ = draw.item(&stack, ItemDisplayContext::Fixed, None, 0);
+        draw.pop();
     }
 }
 
@@ -264,9 +344,9 @@ fn take_back(
 
 /// One cut: the recipe's `AmountItem` with the jar's amount, and the slot short one.
 ///
-/// Upstream's amount is `min(maxCombine, extra + rand.nextInt(max - min) + min)`, with
-/// `extra` from Steady Hands; this pin has no way to read a player's effects (a recorded
-/// gap), so the roll alone is used — the same formula the retired port used.
+/// Upstream's amount is `min(maxCombine, extra + rand.nextInt(max - min) + min)`,
+/// with `extra = (amplifier + 1) * min` from Steady Hands (`AmountItem.random`),
+/// read from the cutting player here.
 fn cut(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -283,7 +363,8 @@ fn cut(
         .with_random(host, |random| random.next_int_bound(bound).ok())
         .flatten()
         .map_or(0, |roll| u32::try_from(roll).unwrap_or(0));
-    let amount = cut_amount(recipe.amount, roll);
+    let extra = steady_hands(host, player, recipe.amount.min);
+    let amount = cut_amount_with_extra(recipe.amount, roll, extra);
 
     let left = slot.count().saturating_sub(1);
     let mut remaining = slot;
@@ -304,11 +385,34 @@ fn cut(
     }
 }
 
+/// Steady Hands' extra for one cut: `(amplifier + 1) * min` when the cutting
+/// player has the effect (`AmountItem.random`), 0 otherwise.
+fn steady_hands(host: &mut dyn ServerHost, player: u128, min: u32) -> u32 {
+    let Some(player) = host.player(player) else {
+        return 0;
+    };
+    let Some(living) = host.living(player.entity()) else {
+        return 0;
+    };
+    let Some(key) = host.effect_key(STEADY_HANDS) else {
+        return 0;
+    };
+    living.effect(&*host, key).map_or(0, |effect| {
+        crate::runtime::steady_hands_extra(effect.amplifier, min)
+    })
+}
+
 /// The recipe's output stack carrying its amount, through the component patch (the
 /// registered `sushigocrafting:amount`, so the stack keeps it through saves and reaches
 /// the client).
 pub(crate) fn amount_stack(host: &dyn Host, item: &str, amount: u32) -> Option<ItemStack> {
-    let mut output = ItemStack::new(item_key(host, item)?, 1)?;
+    amount_stack_of(item_key(host, item)?, amount)
+}
+
+/// The same stack from an already-resolved item key: the crafting recipe's
+/// `assemble` has no host to resolve an id with.
+pub(crate) fn amount_stack_of(key: ItemKey, amount: u32) -> Option<ItemStack> {
+    let mut output = ItemStack::new(key, 1)?;
     let mut patch = Compound::new();
     patch.insert(
         AMOUNT.into(),
@@ -318,8 +422,21 @@ pub(crate) fn amount_stack(host: &dyn Host, item: &str, amount: u32) -> Option<I
     Some(output)
 }
 
+/// The `sushigocrafting:amount` a stack carries, 0 when it has none
+/// (`AmountItem.getCurrentAmount`: `getOrDefault(AMOUNT, 0)`).
+pub(crate) fn stack_amount(stack: &ItemStack) -> u32 {
+    stack
+        .components()
+        .and_then(|components| components.as_nbt().get(&AMOUNT.into()))
+        .and_then(|tag| match tag {
+            Tag::Int(value) => u32::try_from(*value).ok(),
+            _ => None,
+        })
+        .unwrap_or(0)
+}
+
 /// A registry key for `id`, or `None` when this build has no such item.
-fn item_key(host: &dyn Host, id: &str) -> Option<ItemKey> {
+pub(crate) fn item_key(host: &dyn Host, id: &str) -> Option<ItemKey> {
     let identifier = Identifier::parse(id).ok()?;
     host.item_key(&identifier)
 }
@@ -353,6 +470,25 @@ pub(crate) fn saved_clicks(nbt: &Compound) -> u32 {
     }
 }
 
+/// The patch that brings the saved display copy up to `current`, or `None` when it
+/// already agrees. An empty compound means "nothing to draw", so a cleared board
+/// writes nothing back on the following tick.
+pub(crate) fn display_patch(saved: &Compound, current: Option<&Compound>) -> Option<Compound> {
+    let shown = match saved.get(&KEY_DISPLAY.into()) {
+        Some(Tag::Compound(item)) if !item.is_empty() => Some(item),
+        _ => None,
+    };
+    if shown == current {
+        return None;
+    }
+    let mut patch = Compound::new();
+    patch.insert(
+        KEY_DISPLAY.into(),
+        Tag::Compound(current.cloned().unwrap_or_default()),
+    );
+    Some(patch)
+}
+
 /// Write the stroke count through `merge_data`, which marks the chunk and re-sends the
 /// block entity, so a client's copy agrees (what `native_with_mod_block_entity` did).
 fn write_clicks(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], clicks: u32) {
@@ -380,6 +516,9 @@ pub(crate) fn declare_commands(event: &mut RegisterCommandsEvent<'_>) {
         .push(Command::new("sushigocrafting board <pos:block_pos>"));
     event
         .commands
+        .push(Command::new("sushigocrafting pose <pos:block_pos>"));
+    event
+        .commands
         .push(Command::new("sushigocrafting barrel <pos:block_pos>"));
     event.commands.push(Command::op(
         "sushigocrafting clicks <pos:block_pos> <clicks:integer>",
@@ -389,20 +528,103 @@ pub(crate) fn declare_commands(event: &mut RegisterCommandsEvent<'_>) {
         "sushigocrafting tank <pos:block_pos> <fluid:id> <mb:integer>",
         2,
     ));
+    event
+        .commands
+        .push(Command::new("sushigocrafting rice_cooker <pos:block_pos>"));
+    event.commands.push(Command::op(
+        "sushigocrafting water <pos:block_pos> <mb:integer>",
+        2,
+    ));
+    event.commands.push(Command::op(
+        "sushigocrafting burn <pos:block_pos> <ticks:integer>",
+        2,
+    ));
+    event
+        .commands
+        .push(Command::new("sushigocrafting cooler <pos:block_pos>"));
+    event.commands.push(Command::op(
+        "sushigocrafting cooler_set <pos:block_pos> <slot:integer> <item:id> <amount:integer>",
+        2,
+    ));
+    event
+        .commands
+        .push(Command::new("sushigocrafting roller <pos:block_pos>"));
+    event.commands.push(Command::new(
+        "sushigocrafting roller_render <pos:block_pos>",
+    ));
+    event.commands.push(Command::op(
+        "sushigocrafting roller_set <pos:block_pos> <slot:integer> <item:id> <amount:integer>",
+        2,
+    ));
+    event.commands.push(Command::op(
+        "sushigocrafting roller_weight <pos:block_pos> <slot:integer> <weight:integer>",
+        2,
+    ));
+    event.commands.push(Command::new("sushigocrafting food"));
+    event.commands.push(Command::op(
+        "sushigocrafting food_set <level:integer> <saturation:number>",
+        2,
+    ));
+    event
+        .commands
+        .push(Command::op("sushigocrafting marker_mode <mode:word>", 2));
+    event
+        .commands
+        .push(Command::new("sushigocrafting discovery"));
 }
 
 /// The command bodies, on the typed invocation: `board` is the readout, `clicks` sets the
 /// stroke count first (a harness control — `ctl interact` holds the button across two
 /// ticks and can be heard twice, so a leg needs to stand at exactly five strokes), `barrel`
 /// reads the fermentation barrel and `tank` sets its tank.
-pub(crate) fn run_command(host: &mut dyn ServerHost, invocation: &CommandInvocation) -> String {
-    const USAGE: &str = "usage: /sushigocrafting board <x> <y> <z> | clicks <x> <y> <z> <n> | barrel <x> <y> <z> | tank <x> <y> <z> <fluid> <mb>";
+pub(crate) fn run_command(
+    host: &mut dyn ServerHost,
+    source: &CommandSource,
+    invocation: &CommandInvocation,
+) -> String {
+    const USAGE: &str = "usage: /sushigocrafting board <x> <y> <z> | pose <x> <y> <z> | clicks <x> <y> <z> <n> | barrel <x> <y> <z> | tank <x> <y> <z> <fluid> <mb> | rice_cooker <x> <y> <z> | water <x> <y> <z> <mb> | burn <x> <y> <z> <ticks> | cooler <x> <y> <z> | cooler_set <x> <y> <z> <slot> <item> <amount> | fish <x> <y> <z> | fish_spawn <x> <y> <z> <kind>";
+    // The commands that read or set the running player take no position.
+    match invocation.literals.get(1).map(String::as_str) {
+        Some("food") => return crate::food::readout(host),
+        Some("discovery") => return crate::roller::discovery_readout(host),
+        Some("food_set") => {
+            let (
+                Some(CommandArgumentValue::Integer(level)),
+                Some(CommandArgumentValue::Number(saturation)),
+            ) = (
+                invocation.argument("level"),
+                invocation.argument("saturation"),
+            )
+            else {
+                return "usage: /sushigocrafting food_set <level> <saturation>".to_owned();
+            };
+            return crate::food::set_food(host, source, *level, *saturation as f32);
+        }
+        Some("marker_mode") => {
+            let Some(CommandArgumentValue::String(mode)) = invocation.argument("mode") else {
+                return "usage: /sushigocrafting marker_mode font|box|ascii|none".to_owned();
+            };
+            return crate::food::set_marker_mode(mode);
+        }
+        _ => {}
+    }
     let Some(CommandArgumentValue::BlockPos(pos)) = invocation.argument("pos") else {
         return USAGE.to_owned();
     };
     let pos = *pos;
     match invocation.literals.get(1).map(String::as_str) {
         Some("board") => readout(host, invocation, pos),
+        Some("pose") => pose_readout(host, invocation, pos),
+        Some("fish") => crate::fish::readout(host, pos),
+        Some("fish_spawn") => {
+            let Some(CommandArgumentValue::String(kind)) = invocation.argument("kind") else {
+                return "usage: /sushigocrafting fish_spawn <x> <y> <z> <kind>".to_owned();
+            };
+            let Some(level) = command_level(&*host, invocation) else {
+                return "no level for this command".to_owned();
+            };
+            crate::fish::spawn(host, level, pos, kind)
+        }
         Some("barrel") => crate::barrel::readout(host, invocation, pos),
         Some("clicks") => {
             let Some(CommandArgumentValue::Integer(clicks)) = invocation.argument("clicks") else {
@@ -426,6 +648,70 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, invocation: &CommandInvocat
             };
             crate::barrel::set_tank(host, invocation, pos, fluid, *mb);
             crate::barrel::readout(host, invocation, pos)
+        }
+        Some("rice_cooker") => crate::rice_cooker::readout(host, invocation, pos),
+        Some("water") => {
+            let Some(CommandArgumentValue::Integer(mb)) = invocation.argument("mb") else {
+                return "usage: /sushigocrafting water <x> <y> <z> <mb>".to_owned();
+            };
+            crate::rice_cooker::set_tank(host, invocation, pos, *mb);
+            crate::rice_cooker::readout(host, invocation, pos)
+        }
+        Some("burn") => {
+            let Some(CommandArgumentValue::Integer(ticks)) = invocation.argument("ticks") else {
+                return "usage: /sushigocrafting burn <x> <y> <z> <ticks>".to_owned();
+            };
+            crate::rice_cooker::set_burn(host, invocation, pos, *ticks);
+            crate::rice_cooker::readout(host, invocation, pos)
+        }
+        Some("cooler") => crate::cooler::readout(host, invocation, pos),
+        Some("cooler_set") => {
+            let (
+                Some(CommandArgumentValue::Integer(slot)),
+                Some(CommandArgumentValue::String(item)),
+                Some(CommandArgumentValue::Integer(amount)),
+            ) = (
+                invocation.argument("slot"),
+                invocation.argument("item"),
+                invocation.argument("amount"),
+            )
+            else {
+                return "usage: /sushigocrafting cooler_set <x> <y> <z> <slot> <item> <amount>"
+                    .to_owned();
+            };
+            crate::cooler::set_slot(host, invocation, pos, *slot, item, *amount);
+            crate::cooler::readout(host, invocation, pos)
+        }
+        Some("roller") => crate::roller::readout(host, invocation, pos),
+        Some("roller_render") => crate::roller::render_readout(host, invocation, pos),
+        Some("roller_set") => {
+            let (
+                Some(CommandArgumentValue::Integer(slot)),
+                Some(CommandArgumentValue::String(item)),
+                Some(CommandArgumentValue::Integer(amount)),
+            ) = (
+                invocation.argument("slot"),
+                invocation.argument("item"),
+                invocation.argument("amount"),
+            )
+            else {
+                return "usage: /sushigocrafting roller_set <x> <y> <z> <slot> <item> <amount>"
+                    .to_owned();
+            };
+            crate::roller::set_slot(host, invocation, *slot, item, *amount);
+            crate::roller::readout(host, invocation, pos)
+        }
+        Some("roller_weight") => {
+            let (
+                Some(CommandArgumentValue::Integer(slot)),
+                Some(CommandArgumentValue::Integer(weight)),
+            ) = (invocation.argument("slot"), invocation.argument("weight"))
+            else {
+                return "usage: /sushigocrafting roller_weight <x> <y> <z> <slot> <weight>"
+                    .to_owned();
+            };
+            crate::roller::set_weight_command(host, invocation, *slot, *weight);
+            crate::roller::readout(host, invocation, pos)
         }
         _ => USAGE.to_owned(),
     }
@@ -461,6 +747,39 @@ fn readout(host: &mut dyn ServerHost, invocation: &CommandInvocation, pos: [i32;
         input.as_ref().map(|(item, count)| (item.as_str(), *count)),
         board.clicks,
         board.recipe,
+    )
+}
+
+/// The pose readout: the seed the renderer's random draw starts from and the
+/// tilt it gives (`CuttingBoardRenderer`'s `new Random(click + pos.asLong())`),
+/// so the harness can assert the exact draw in game.
+fn pose_readout(
+    host: &mut dyn ServerHost,
+    invocation: &CommandInvocation,
+    pos: [i32; 3],
+) -> String {
+    let Some(level) = command_level(&*host, invocation) else {
+        return format!("{pos:?} is not a mod block entity.");
+    };
+    let block = level
+        .block(&*host, pos)
+        .map_or_else(String::new, |key| key.id(&*host));
+    if !answers_as_a_board(&block) {
+        return format!("{pos:?} is not a mod block entity.");
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return format!(
+            "{block} at {} {} {}: no block entity",
+            pos[0], pos[1], pos[2]
+        );
+    };
+    let nbt = entity.data(&*host).unwrap_or_default();
+    let clicks = saved_clicks(&nbt);
+    let seed = block_pos_as_long(pos).wrapping_add(i64::from(clicks));
+    let tilt = board_tilt(clicks, pos);
+    format!(
+        "{block} at {} {} {}: clicks={clicks} seed={seed} tilt={tilt}",
+        pos[0], pos[1], pos[2]
     )
 }
 
@@ -536,6 +855,44 @@ mod tests {
                 "{other} is not a cutting board, so its slot zero is not ours to read"
             );
         }
+    }
+
+    #[test]
+    fn the_display_patch_is_written_only_when_the_item_changes() {
+        let item = {
+            let mut item = Compound::new();
+            item.insert("id".into(), Tag::String("sushigocrafting:cucumber".into()));
+            item.insert("count".into(), Tag::Int(1));
+            item
+        };
+        let shown = |patch: &Compound| patch.get(&KEY_DISPLAY.into()).cloned();
+
+        let patch = display_patch(&Compound::new(), Some(&item))
+            .expect("a board that gained an item must write it");
+        assert_eq!(shown(&patch), Some(Tag::Compound(item.clone())));
+
+        let mut saved = Compound::new();
+        saved.insert(KEY_DISPLAY.into(), Tag::Compound(item.clone()));
+        assert_eq!(
+            display_patch(&saved, Some(&item)),
+            None,
+            "the same item is not written again, so an idle board stays unchanged"
+        );
+
+        let cleared =
+            display_patch(&saved, None).expect("a board that lost its item must clear it");
+        assert_eq!(
+            shown(&cleared),
+            Some(Tag::Compound(Compound::new())),
+            "an empty display compound means nothing to draw"
+        );
+
+        saved.insert(KEY_DISPLAY.into(), Tag::Compound(Compound::new()));
+        assert_eq!(
+            display_patch(&saved, None),
+            None,
+            "an already-empty display is not written every tick"
+        );
     }
 
     #[test]
